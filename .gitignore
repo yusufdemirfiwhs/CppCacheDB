@@ -1,0 +1,14 @@
+build/
+CMakeCache.txt
+CMakeFiles/
+Makefile
+*.cmake
+
+
+*.db
+*.db-journal
+
+.DS_Store
+.vscode/
+
+CppCacheDB
