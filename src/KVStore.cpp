@@ -1,7 +1,6 @@
 #include "KVStore.h"
 #include <iostream>
 
-// Yardımcı fonksiyon: SQL hatası varsa ekrana basar
 void KVStore::checkDBError(int rc, char* errMsg) {
     if (rc != SQLITE_OK) {
         std::cerr << "[SQL ERROR] " << errMsg << std::endl;
@@ -9,7 +8,6 @@ void KVStore::checkDBError(int rc, char* errMsg) {
     }
 }
 
-// Constructor: Sistem açılırken çalışır
 KVStore::KVStore() {
     // 1. Veritabanını Aç (yoksa oluşturur)
     int rc = sqlite3_open("database.db", &db);
@@ -32,8 +30,7 @@ KVStore::KVStore() {
     rc = sqlite3_exec(db, sql_create, 0, 0, &errMsg);
     checkDBError(rc, errMsg);
 
-    // 3. RECOVERY (Kurtarma): Diskten RAM'e yükleme
-    // Sistem kapandığında veriler gitmesin diye, açılışta hepsini geri yüklüyoruz.
+
     const char* sql_select = "SELECT tc,name,age FROM citizens;";
     
     sqlite3_stmt* stmt;
@@ -54,7 +51,6 @@ KVStore::KVStore() {
     sqlite3_finalize(stmt);
 }
 
-// Destructor: Sistem kapanırken çalışır
 KVStore::~KVStore() {
     sqlite3_close(db);
     std::cout << "[LOG] Veritabani kapatildi." << std::endl;
@@ -63,12 +59,10 @@ KVStore::~KVStore() {
 void KVStore::put(const std::string& tc, const std::string& name, int age) {
     std::lock_guard<std::mutex> lock(store_mutex);
     
-    // 1. Önce RAM'e yaz (HIZ)
+ 
     Person p = {tc,name,age};
     data_store[tc] = p;
 
-    // 2. Sonra Diske yaz (GÜVENLİK)
-    // REPLACE INTO: Varsa günceller, yoksa ekler.
     std::string sql = "REPLACE INTO citizens (tc,name,age) VALUES ('" + tc + "', '" + name + "', " + std::to_string(age) + ");";
     
     
@@ -80,7 +74,8 @@ void KVStore::put(const std::string& tc, const std::string& name, int age) {
 
 Person KVStore::get(const std::string& tc) {
     std::lock_guard<std::mutex> lock(store_mutex);
-    // Okuma yaparken sadece RAM'den okuyoruz. SQL'e gitmek yok! (Maksimum Performans)
+    
+
     if (data_store.find(tc) != data_store.end()) {
         return data_store[tc];
     }
@@ -90,11 +85,11 @@ Person KVStore::get(const std::string& tc) {
 bool KVStore::remove(const std::string& tc) {
     std::lock_guard<std::mutex> lock(store_mutex);
     
-    // 1. RAM'den sil
+
     size_t erased = data_store.erase(tc);
     
     if (erased > 0) {
-        // 2. Diskten sil
+        
         std::string sql = "DELETE FROM citizens WHERE tc='" + tc + "';";
         char* errMsg = 0;
         int rc = sqlite3_exec(db, sql.c_str(), 0, 0, &errMsg);
