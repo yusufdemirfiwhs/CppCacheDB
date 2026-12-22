@@ -1,6 +1,25 @@
 #include "KVStore.h"
 #include <iostream>
 
+namespace {
+
+// SQLITE_STATIC: metin kopyalanmaz; value, sorgu bitene kadar yaşamalıdır.
+int bindText(sqlite3_stmt* stmt, int index, const std::string& value) {
+    return sqlite3_bind_text(stmt, index, value.data(), static_cast<int>(value.size()), SQLITE_STATIC);
+}
+
+// Hazırlık (prepare/bind) başarılıysa sorguyu çalıştırır, hatayı loglar, stmt'yi serbest bırakır.
+void runAndFinalize(sqlite3* db, sqlite3_stmt* stmt, int rc) {
+    if (rc == SQLITE_OK) rc = sqlite3_step(stmt);
+    if (rc != SQLITE_OK && rc != SQLITE_DONE) {
+        // sqlite3_errmsg belleği SQLite'a aittir, sqlite3_free çağrılmaz.
+        std::cerr << "[SQL ERROR] " << sqlite3_errmsg(db) << std::endl;
+    }
+    sqlite3_finalize(stmt);
+}
+
+} // namespace
+
 void KVStore::checkDBError(int rc, char* errMsg) {
     if (rc != SQLITE_OK) {
         std::cerr << "[SQL ERROR] " << errMsg << std::endl;
@@ -63,13 +82,14 @@ void KVStore::put(const std::string& tc, const std::string& name, int age) {
     Person p = {tc,name,age};
     data_store[tc] = p;
 
-    std::string sql = "REPLACE INTO citizens (tc,name,age) VALUES ('" + tc + "', '" + name + "', " + std::to_string(age) + ");";
-    
-    
-    
-    char* errMsg = 0;
-    int rc = sqlite3_exec(db, sql.c_str(), 0, 0, &errMsg);
-    checkDBError(rc, errMsg);
+    const char* sql = "REPLACE INTO citizens (tc,name,age) VALUES (?1, ?2, ?3);";
+
+    sqlite3_stmt* stmt = nullptr;
+    int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr);
+    if (rc == SQLITE_OK) rc = bindText(stmt, 1, tc);
+    if (rc == SQLITE_OK) rc = bindText(stmt, 2, name);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int(stmt, 3, age);
+    runAndFinalize(db, stmt, rc);
 }
 
 Person KVStore::get(const std::string& tc) {
@@ -90,10 +110,12 @@ bool KVStore::remove(const std::string& tc) {
     
     if (erased > 0) {
         
-        std::string sql = "DELETE FROM citizens WHERE tc='" + tc + "';";
-        char* errMsg = 0;
-        int rc = sqlite3_exec(db, sql.c_str(), 0, 0, &errMsg);
-        checkDBError(rc, errMsg);
+        const char* sql = "DELETE FROM citizens WHERE tc = ?1;";
+
+        sqlite3_stmt* stmt = nullptr;
+        int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr);
+        if (rc == SQLITE_OK) rc = bindText(stmt, 1, tc);
+        runAndFinalize(db, stmt, rc);
         return true;
     }
     return false;
